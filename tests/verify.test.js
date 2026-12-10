@@ -14,6 +14,7 @@ const {
   isValidImageValue,
   escapeCsvCell,
 } = require('../utils/money');
+const { signToken, verifyToken } = require('../utils/token');
 const app = require('../app');
 
 const MOCK_USER = { _id: '507f1f77bcf86cd799439011', fullName: 'Test Cashier' };
@@ -135,6 +136,18 @@ test('security helpers: image validation & CSV formula injection protection', ()
   assert.equal(escapeCsvCell('=SUM(A1:A5)'), "'=SUM(A1:A5)");
   assert.equal(escapeCsvCell('Grilled, Fish'), '"Grilled, Fish"');
   assert.equal(roundMoney(19.999), 20);
+});
+
+test('token sessions: cashier token binds single sessionId while admin omits sid for multi-device login', () => {
+  const cashierToken = signToken({ _id: '507f1f77bcf86cd799439011', role: 'CASHIER' }, 'sess-abc-123');
+  const cashierDecoded = verifyToken(cashierToken);
+  assert.equal(cashierDecoded.role, 'CASHIER');
+  assert.equal(cashierDecoded.sid, 'sess-abc-123');
+
+  const adminToken = signToken({ _id: '507f1f77bcf86cd799439012', role: 'ADMIN' }, null);
+  const adminDecoded = verifyToken(adminToken);
+  assert.equal(adminDecoded.role, 'ADMIN');
+  assert.equal(adminDecoded.sid, undefined);
 });
 
 test('HTTP security: health check, CSRF guard, and auth protection on API routes', async () => {

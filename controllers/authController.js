@@ -82,7 +82,7 @@ exports.login = asyncHandler(async (req, res) => {
   const identifier = req.body.identifier.trim().toLowerCase();
   const { password } = req.body;
 
-  const user = await User.findOne({ $or: [{ username: identifier }, { email: identifier }] }).select('+password');
+  const user = await User.findOne({ $or: [{ username: identifier }, { email: identifier }] }).select('+password +activeSessionId');
   const passwordOk = await bcrypt.compare(password, user?.password || DUMMY_HASH);
 
   if (!user || !passwordOk) {
@@ -94,11 +94,24 @@ exports.login = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'This account is deactivated. Contact an administrator.');
   }
 
+  let sessionId = null;
+  let replacedPrevious = false;
+  if (user.role === 'CASHIER') {
+    replacedPrevious = Boolean(user.activeSessionId);
+    sessionId = crypto.randomBytes(24).toString('hex');
+    user.activeSessionId = sessionId;
+  }
+
   user.lastLoginAt = new Date();
   await user.save({ validateModifiedOnly: true });
-  await logAudit({ user, action: 'LOGIN', description: 'Signed in.', req });
+  await logAudit({
+    user,
+    action: 'LOGIN',
+    description: replacedPrevious ? 'Signed in (previous device session ended).' : 'Signed in.',
+    req,
+  });
 
-  setAuthCookie(res, signToken(user));
+  setAuthCookie(res, signToken(user, sessionId));
   const settings = await BusinessSettings.findOne({ key: 'main' }).lean();
   sendSuccess(res, { message: 'Signed in.', data: { user, business: businessPayload(settings) } });
 });
@@ -108,7 +121,10 @@ exports.logout = asyncHandler(async (req, res) => {
   const token = req.cookies?.[COOKIE_NAME];
   if (token) {
     try {
-      const { sub } = verifyToken(token);
+      const { sub, sid } = verifyToken(token);
+      if (sid) {
+        await User.updateOne({ _id: sub, activeSessionId: sid }, { $set: { activeSessionId: null } });
+      }
       await logAudit({ user: sub, action: 'LOGOUT', description: 'Signed out.', req });
     } catch (_) {
       /* expired or invalid token: nothing to log */
@@ -132,12 +148,18 @@ exports.changePassword = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'New password must be different from your current password.');
   }
 
-  const user = await User.findById(req.user._id).select('+password');
+  const user = await User.findById(req.user._id).select('+password +activeSessionId');
   if (!user) throw new ApiError(404, 'Account not found.');
 
   const ok = await bcrypt.compare(currentPassword, user.password);
   if (!ok) {
     throw new ApiError(400, 'Current password is incorrect.');
+  }
+
+  let sessionId = null;
+  if (user.role === 'CASHIER') {
+    sessionId = crypto.randomBytes(24).toString('hex');
+    user.activeSessionId = sessionId;
   }
 
   user.password = newPassword;
@@ -151,6 +173,6 @@ exports.changePassword = asyncHandler(async (req, res) => {
   });
 
   // Issue a fresh cookie for this session while invalidating older tokens on other devices
-  setAuthCookie(res, signToken(user));
+  setAuthCookie(res, signToken(user, sessionId));
   sendSuccess(res, { message: 'Password updated successfully.' });
 });

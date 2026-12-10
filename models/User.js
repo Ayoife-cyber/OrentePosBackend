@@ -20,6 +20,7 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     lastLoginAt: { type: Date },
     passwordChangedAt: { type: Date },
+    activeSessionId: { type: String, default: null, select: false },
   },
   { timestamps: { createdAt: true, updatedAt: true } }
 );
@@ -42,6 +43,7 @@ userSchema.methods.comparePassword = function comparePassword(plain) {
 userSchema.set('toJSON', {
   transform: (_doc, ret) => {
     delete ret.password;
+    delete ret.activeSessionId;
     delete ret.__v;
     return ret;
   },

@@ -14,14 +14,20 @@ const baseCookie = () => ({
 
 exports.COOKIE_NAME = COOKIE_NAME;
 
-exports.signToken = (user) =>
-  jwt.sign({ sub: user._id.toString(), role: user.role }, env.jwtSecret, {
-    expiresIn: `${env.jwtExpiresHours}h`,
-  });
+exports.signToken = (user, sessionId) =>
+  jwt.sign(
+    {
+      sub: user._id.toString(),
+      role: user.role,
+      ...(sessionId ? { sid: sessionId } : {}),
+    },
+    env.jwtSecret,
+    { expiresIn: `${env.jwtExpiresDays}d` }
+  );
 
 exports.verifyToken = (token) => jwt.verify(token, env.jwtSecret);
 
 exports.setAuthCookie = (res, token) =>
-  res.cookie(COOKIE_NAME, token, { ...baseCookie(), maxAge: env.jwtExpiresHours * 3600 * 1000 });
+  res.cookie(COOKIE_NAME, token, { ...baseCookie(), maxAge: env.jwtExpiresDays * 24 * 3600 * 1000 });
 
 exports.clearAuthCookie = (res) => res.clearCookie(COOKIE_NAME, baseCookie());
