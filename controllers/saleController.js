@@ -13,6 +13,7 @@ const {
   buildPaymentRecords,
   computePaymentSummary,
 } = require('../utils/money');
+const { watStartOfDay, watEndOfDay } = require('../utils/time');
 
 function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -169,15 +170,12 @@ exports.list = asyncHandler(async (req, res) => {
   if (from || to) {
     filter.createdAt = {};
     if (from) {
-      const d = new Date(from);
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(String(from).trim()) ? watStartOfDay(from) : new Date(from);
       if (!Number.isNaN(d.getTime())) filter.createdAt.$gte = d;
     }
     if (to) {
-      const d = new Date(to);
-      if (!Number.isNaN(d.getTime())) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(String(to))) d.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = d;
-      }
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(String(to).trim()) ? watEndOfDay(to) : new Date(to);
+      if (!Number.isNaN(d.getTime())) filter.createdAt.$lte = d;
     }
     if (!Object.keys(filter.createdAt).length) delete filter.createdAt;
   }

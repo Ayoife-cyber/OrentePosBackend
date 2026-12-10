@@ -3,78 +3,64 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { sendSuccess } = require('../utils/apiResponse');
 const { roundMoney, escapeCsvCell } = require('../utils/money');
-
-function startOfDay(d) {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-
-function endOfDay(d) {
-  const x = new Date(d);
-  x.setHours(23, 59, 59, 999);
-  return x;
-}
+const {
+  formatWatDayKey,
+  getWatHour,
+  watStartOfDay,
+  watEndOfDay,
+  addWatDays,
+  formatWatDateTime,
+} = require('../utils/time');
 
 function resolveDateRange(range, fromParam, toParam) {
   const now = new Date();
   let start;
-  let end = endOfDay(now);
+  let end = watEndOfDay(now);
 
   switch (range) {
     case 'today':
     case 'daily':
-      start = startOfDay(now);
+      start = watStartOfDay(now);
       break;
     case 'yesterday': {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      start = startOfDay(y);
-      end = endOfDay(y);
+      const y = addWatDays(now, -1);
+      start = watStartOfDay(y);
+      end = watEndOfDay(y);
       break;
     }
     case '7d':
     case 'weekly': {
-      const w = new Date(now);
-      w.setDate(w.getDate() - 6);
-      start = startOfDay(w);
+      start = watStartOfDay(addWatDays(now, -6));
       break;
     }
     case '30d':
     case 'monthly': {
-      const m = new Date(now);
-      m.setDate(m.getDate() - 29);
-      start = startOfDay(m);
+      start = watStartOfDay(addWatDays(now, -29));
       break;
     }
     case 'custom': {
       if (!fromParam || !toParam) {
         throw new ApiError(400, 'Custom date range requires both "from" and "to" dates.');
       }
-      const parsedFrom = new Date(fromParam);
-      const parsedTo = new Date(toParam);
-      if (Number.isNaN(parsedFrom.getTime()) || Number.isNaN(parsedTo.getTime())) {
+      start = watStartOfDay(fromParam);
+      end = watEndOfDay(toParam);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
         throw new ApiError(400, 'Invalid date format. Use YYYY-MM-DD.');
       }
-      if (parsedFrom > parsedTo) {
+      if (start > end) {
         throw new ApiError(400, '"From" date cannot be after "To" date.');
       }
-      start = startOfDay(parsedFrom);
-      end = endOfDay(parsedTo);
       break;
     }
     default:
-      start = startOfDay(now);
+      start = watStartOfDay(now);
   }
 
   return { start, end };
 }
 
 function formatDayKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return formatWatDayKey(date);
 }
 
 async function buildReport({ start, end, cashierId = null, includeRecent = false }) {
@@ -120,12 +106,12 @@ async function buildReport({ start, end, cashierId = null, includeRecent = false
       seriesMap.set(label, { label, netRevenue: 0, transactions: 0 });
     }
   } else {
-    const cursor = new Date(start);
+    let cursor = new Date(start);
     let safety = 0;
     while (cursor <= end && safety < 400) {
       const key = formatDayKey(cursor);
       seriesMap.set(key, { label: key, netRevenue: 0, transactions: 0 });
-      cursor.setDate(cursor.getDate() + 1);
+      cursor = addWatDays(cursor, 1);
       safety += 1;
     }
   }
@@ -198,7 +184,7 @@ async function buildReport({ start, end, cashierId = null, includeRecent = false
     cashierStats.set(cKey, cStat);
 
     const dt = new Date(sale.createdAt);
-    const bucketKey = isSingleDay ? `${String(dt.getHours()).padStart(2, '0')}:00` : formatDayKey(dt);
+    const bucketKey = isSingleDay ? `${String(getWatHour(dt)).padStart(2, '0')}:00` : formatDayKey(dt);
     const bucket = seriesMap.get(bucketKey);
     if (bucket) {
       bucket.netRevenue = roundMoney(bucket.netRevenue + netSale);
@@ -297,9 +283,11 @@ exports.dashboard = asyncHandler(async (req, res) => {
 
 // GET /api/reports/daily
 exports.daily = asyncHandler(async (req, res) => {
-  const target = req.query.date ? new Date(req.query.date) : new Date();
-  if (Number.isNaN(target.getTime())) throw new ApiError(400, 'Invalid date.');
-  const data = await buildReport({ start: startOfDay(target), end: endOfDay(target) });
+  const target = req.query.date || new Date();
+  const start = watStartOfDay(target);
+  const end = watEndOfDay(target);
+  if (Number.isNaN(start.getTime())) throw new ApiError(400, 'Invalid date.');
+  const data = await buildReport({ start, end });
   sendSuccess(res, { data });
 });
 
@@ -361,7 +349,7 @@ exports.exportCsv = asyncHandler(async (req, res) => {
     const itemsQty = (s.items || []).reduce((sum, i) => sum + (i.quantity || 0), 0);
     return [
       s.receiptNumber,
-      new Date(s.createdAt).toISOString(),
+      formatWatDateTime(s.createdAt),
       s.orderType,
       s.tableNumber || '',
       s.customerName || '',

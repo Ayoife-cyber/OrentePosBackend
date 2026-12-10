@@ -1,10 +1,11 @@
 const Counter = require('../models/Counter');
+const { getWatYear } = require('../utils/time');
 
 /**
- * Generates an atomic, unique yearly receipt number: e.g. POS-2026-000001
+ * Generates an atomic, unique yearly receipt number in Nigerian Time (WAT): e.g. POS-2026-000001
  */
 async function generateReceiptNumber(date = new Date()) {
-  const year = date.getFullYear();
+  const year = getWatYear(date);
   const key = `receipt-${year}`;
   const doc = await Counter.findByIdAndUpdate(
     key,
